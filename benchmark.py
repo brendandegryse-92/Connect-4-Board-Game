@@ -3,46 +3,35 @@
 
 import argparse
 import concurrent.futures
-import importlib.util
 import json
 import os
 import random
 import statistics
 import time
-from pathlib import Path
 import numpy as np
 
 
-GAME_FILE = Path(__file__).resolve().parent / "Final Connect-4.py"
-_C4_MODULE = None
+from agents import computer_move
+from game_engine import Game, apply_move, check_move, check_victory, clone_game, get_valid_moves
 
 
-def _load_game_module():
-    global _C4_MODULE
-    if _C4_MODULE is None:
-        spec = importlib.util.spec_from_file_location("final_connect4", GAME_FILE)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        _C4_MODULE = module
-    return _C4_MODULE
+def new_game(rows, cols, wins):
+    game = Game()
+    game.rows, game.cols, game.wins = rows, cols, wins
+    game.turn = 0
+    game.mat = np.zeros((rows, cols))
+    return game
 
 
 def run_single_game(args):
     """Run one complete CPU-vs-CPU game and return per-game metrics."""
     game_id, rows, cols, wins, p1_level, p2_level, depth, max_plies, seed = args
-    c4 = _load_game_module()
 
     if seed is not None:
         random.seed(seed)
         np.random.seed(seed)
 
-    game = c4.Game()
-    game.rows = rows
-    game.cols = cols
-    game.wins = wins
-    game.turn = 0
-    game.game_over = False
-    game.mat = np.zeros((rows, cols))
+    game = new_game(rows, cols, wins)
 
     levels = {0: p1_level, 1: p2_level}
     move_times = {1: [], 2: []}
@@ -62,9 +51,9 @@ def run_single_game(args):
 
         while True:
             t_move_start = time.perf_counter()
-            col, pop = c4.computer_move(game, level=level, depth=depth)
+            col, pop = computer_move(game, level=level, depth=depth)
             move_elapsed = time.perf_counter() - t_move_start
-            if c4.check_move(game, col, pop):
+            if check_move(game, col, pop):
                 break
 
         move_times[player].append(move_elapsed)
@@ -73,10 +62,10 @@ def run_single_game(args):
         else:
             drops[player] += 1
 
-        game.mat = c4.apply_move(game, col, pop)
+        game.mat = apply_move(game, col, pop)
         plies += 1
 
-        winner = c4.check_victory(game)
+        winner = check_victory(game)
         if winner != 0:
             if pop and winner in (1, 2) and winner != player:
                 self_sabotage = True
@@ -106,7 +95,7 @@ def run_single_game(args):
 
 
 def level_label(level):
-    return "Easy CPU (Random)" if level == 1 else "Hard CPU (Expectiminimax)"
+    return {1: "Random", 2: "Expectiminimax", 3: "Alpha-beta minimax", 4: "Expectiminimax v2"}[level]
 
 
 def summarize(results, wall_time_s, p1_level, p2_level, depth, workers, rows, cols, wins):
@@ -218,20 +207,83 @@ def print_report(summary):
     print("=" * 60)
 
 
+def time_positions(args):
+    """Sample live positions along random legal trajectories; time search only."""
+    seed = 571 if args.seed is None else args.seed
+    random.seed(seed)
+    game = new_game(args.rows, args.cols, args.wins)
+    records = []
+    levels = (2, 4) if args.compare_pruning else (3, 2)
+    agreements = 0
+    for index in range(args.positions):
+        # Space samples apart and restart immediately after terminal positions.
+        for _ in range(random.randint(4, 12)):
+            move = random.choice(get_valid_moves(game))
+            apply_move(game, *move)
+            if check_victory(game):
+                game = new_game(args.rows, args.cols, args.wins)
+            else:
+                game.turn = 1 - game.turn
+
+        record = {"board": game.mat.astype(int).tolist(), "player": game.turn + 1}
+        order = levels if index % 2 == 0 else reversed(levels)
+        for level in order:
+            state = clone_game(game)
+            start = time.perf_counter_ns()
+            col, pop = computer_move(state, level, args.depth)
+            elapsed_ms = (time.perf_counter_ns() - start) / 1_000_000
+            if state.turn != game.turn or not np.array_equal(state.mat, game.mat):
+                raise RuntimeError("Search modified its input position")
+            if not check_move(game, col, pop):
+                raise RuntimeError("Search returned an illegal move")
+            record[level_label(level)] = {
+                "column": int(col) + 1, "action": "pop" if pop else "drop", "ms": elapsed_ms
+            }
+        first, second = (record[level_label(level)] for level in levels)
+        agreements += (first["column"], first["action"]) == (second["column"], second["action"])
+        records.append(record)
+
+    print(f"{len(records)} shared positions | depth {args.depth} | seed {seed}")
+    print(f"Identical moves: {agreements}/{len(records)}")
+    for level in levels:
+        name = level_label(level)
+        times = [record[name]["ms"] for record in records]
+        print(f"{name}: mean {statistics.mean(times):.3f} ms, median {statistics.median(times):.3f} ms")
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as out:
+            json.dump({"depth": args.depth, "seed": seed, "connect_n": args.wins,
+                       "positions": records}, out, indent=2)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Run parallel Connect-4 CPU vs CPU benchmarks.")
     parser.add_argument("-n", "--games", type=int, default=20, help="Number of games to simulate (default: 20)")
     parser.add_argument("-w", "--workers", type=int, default=os.cpu_count() or 1, help="Parallel worker processes (default: CPU count)")
-    parser.add_argument("-d", "--depth", type=int, default=3, help="Expectiminimax search depth (default: 3)")
+    parser.add_argument("-d", "--depth", type=int, default=3, help="Agent search depth (default: 3)")
     parser.add_argument("--rows", type=int, default=6, help="Board rows (default: 6)")
     parser.add_argument("--cols", type=int, default=7, help="Board columns (default: 7)")
     parser.add_argument("--wins", type=int, default=4, help="Connected discs needed to win (default: 4)")
     parser.add_argument("--max-plies", type=int, default=200, help="Max plies before calling a draw (default: 200)")
-    parser.add_argument("--p1-level", type=int, choices=[1, 2], default=1, help="Player 1 level: 1=Easy, 2=Hard (default: 1)")
-    parser.add_argument("--p2-level", type=int, choices=[1, 2], default=2, help="Player 2 level: 1=Easy, 2=Hard (default: 2)")
+    parser.add_argument("--p1-level", type=int, choices=[1, 2, 3, 4], default=1, help="Player 1 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2 (default: 1)")
+    parser.add_argument("--p2-level", type=int, choices=[1, 2, 3, 4], default=2, help="Player 2 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2 (default: 2)")
     parser.add_argument("--seed", type=int, default=None, help="Base random seed for reproducibility")
     parser.add_argument("--json", type=str, default=None, help="Optional path to write full JSON metrics")
+    parser.add_argument("--positions", type=int, metavar="N",
+                        help="Time both search agents serially on N shared positions instead of playing games")
+    parser.add_argument("--compare-pruning", action="store_true",
+                        help="Compare original and pruned expectiminimax in position timing mode")
     args = parser.parse_args()
+    if args.compare_pruning and args.positions is None:
+        parser.error("--compare-pruning requires --positions")
+
+    if min(args.games, args.workers, args.depth, args.max_plies) < 1 or not 2 <= args.wins <= min(args.rows, args.cols):
+        parser.error("Use positive run parameters and a connect length that fits both dimensions.")
+
+    if args.positions is not None:
+        if args.positions < 1:
+            parser.error("--positions must be positive")
+        time_positions(args)
+        return
 
     tasks = [
         (
