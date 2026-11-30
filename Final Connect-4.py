@@ -29,8 +29,8 @@ def choose_opponent(): # Lets you choose whether to play against the CPU, Player
 
 def choose_difficulty():
     while True:
-        choice = input("CPU agent: 1. Random  2. Expectiminimax  3. Alpha-beta minimax  4. Pruned expectiminimax\n")
-        if choice in ("1", "2", "3", "4"):
+        choice = input("CPU agent: 1. Random  2. Expectiminimax  3. Alpha-beta minimax  4. Pruned expectiminimax  5. Expectiminimax vs deterministic minimax\n")
+        if choice in ("1", "2", "3", "4", "5"):
             return int(choice)
 
 

@@ -60,7 +60,16 @@ def expectiminimax_v2(game, depth=3, my_turn=True, cpu_player=2, memo=None):
     return _expectiminimax(game, depth, my_turn, cpu_player, memo, prune=True)
 
 
-def _expectiminimax(game, depth, my_turn, cpu_player, memo, prune):
+def expectiminimax_vs_minimax(game, depth=3):
+    """Predict the actual opponent policy at its full configured search depth."""
+    return _expectiminimax(game, depth, True, game.turn + 1, {}, False, depth)
+
+
+def _predict_minimax_move(game, depth):
+    return minimax(game, depth, game.turn + 1)[0]
+
+
+def _expectiminimax(game, depth, my_turn, cpu_player, memo, prune, opponent_depth=None):
     '''Expectiminimax search over MAX (CPU), MIN (opponent), and CHANCE (stochastic drop) nodes.
 
     Returns:
@@ -73,7 +82,10 @@ def _expectiminimax(game, depth, my_turn, cpu_player, memo, prune):
     if winner != 0 or depth <= 0:
         return None, evaluate_board(game, cpu_player, depth)
 
-    moves = get_valid_moves(game)
+    if opponent_depth is not None and not my_turn:
+        moves = [_predict_minimax_move(game, opponent_depth)]
+    else:
+        moves = get_valid_moves(game)
     if not moves:
         return None, evaluate_board(game, cpu_player, depth)
 
@@ -85,7 +97,7 @@ def _expectiminimax(game, depth, my_turn, cpu_player, memo, prune):
         if check_victory(next_game, next_game.turn) != 0 or depth - 1 <= 0:
             val = evaluate_board(next_game, cpu_player, depth - 1)
         else:
-            _, val = _expectiminimax(next_game, depth - 1, not my_turn, cpu_player, memo, prune)
+            _, val = _expectiminimax(next_game, depth - 1, not my_turn, cpu_player, memo, prune, opponent_depth)
         memo[key] = val
         return val
 
@@ -146,6 +158,8 @@ def computer_move(game, level=1, depth=3):
                 pop = False
                 col = move
                 return col, pop
+    elif level == 5:
+        return expectiminimax_vs_minimax(game, depth)[0]
     elif level == 4:
         return expectiminimax_v2(game, depth, True, game.turn + 1)[0]
     elif level == 3:

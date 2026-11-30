@@ -95,7 +95,7 @@ def run_single_game(args):
 
 
 def level_label(level):
-    return {1: "Random", 2: "Expectiminimax", 3: "Alpha-beta minimax", 4: "Expectiminimax v2"}[level]
+    return {1: "Random", 2: "Expectiminimax", 3: "Alpha-beta minimax", 4: "Expectiminimax v2", 5: "Expectiminimax vs deterministic minimax"}[level]
 
 
 def summarize(results, wall_time_s, p1_level, p2_level, depth, workers, rows, cols, wins):
@@ -264,8 +264,8 @@ def main():
     parser.add_argument("--cols", type=int, default=7, help="Board columns (default: 7)")
     parser.add_argument("--wins", type=int, default=4, help="Connected discs needed to win (default: 4)")
     parser.add_argument("--max-plies", type=int, default=200, help="Max plies before calling a draw (default: 200)")
-    parser.add_argument("--p1-level", type=int, choices=[1, 2, 3, 4], default=1, help="Player 1 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2 (default: 1)")
-    parser.add_argument("--p2-level", type=int, choices=[1, 2, 3, 4], default=2, help="Player 2 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2 (default: 2)")
+    parser.add_argument("--p1-level", type=int, choices=[1, 2, 3, 4, 5], default=1, help="Player 1 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2, 5=Expectiminimax vs deterministic minimax (default: 1)")
+    parser.add_argument("--p2-level", type=int, choices=[1, 2, 3, 4, 5], default=2, help="Player 2 level: 1=Random, 2=Expectiminimax, 3=Minimax, 4=Expectiminimax v2, 5=Expectiminimax vs deterministic minimax (default: 2)")
     parser.add_argument("--seed", type=int, default=None, help="Base random seed for reproducibility")
     parser.add_argument("--json", type=str, default=None, help="Optional path to write full JSON metrics")
     parser.add_argument("--positions", type=int, metavar="N",
